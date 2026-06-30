@@ -456,23 +456,43 @@ export function requiresPushCapabilityPreflight(input: {
 const LOW_TRUST_SENSITIVE_ENV_KEY_RE =
   /(api[-_]?key|access[-_]?token|auth(?:_?token)?|authorization|bearer|secret|passwd|password|credential|jwt|private[-_]?key|cookie|connectionstring)/i;
 
-function isPaperclipRuntimeEnvKey(key: string) {
+const CURSOR_CLOUD_CONFIGURED_PAPERCLIP_ENV_KEYS = new Set([
+  "PAPERCLIP_API_KEY",
+  "PAPERCLIP_API_URL",
+]);
+
+function isPaperclipRuntimeEnvKey(
+  key: string,
+  opts?: { preserveCursorCloudPaperclipApiEnv?: boolean },
+) {
+  if (
+    opts?.preserveCursorCloudPaperclipApiEnv
+    && CURSOR_CLOUD_CONFIGURED_PAPERCLIP_ENV_KEYS.has(key)
+  ) {
+    return false;
+  }
   return key.startsWith("PAPERCLIP_");
 }
 
-function stripPaperclipRuntimeEnvBindings(envValue: unknown): Record<string, unknown> | null {
+function stripPaperclipRuntimeEnvBindings(
+  envValue: unknown,
+  opts?: { preserveCursorCloudPaperclipApiEnv?: boolean },
+): Record<string, unknown> | null {
   const record = parseObject(envValue);
   const filtered = Object.fromEntries(
-    Object.entries(record).filter(([key]) => !isPaperclipRuntimeEnvKey(key)),
+    Object.entries(record).filter(([key]) => !isPaperclipRuntimeEnvKey(key, opts)),
   );
   return Object.keys(filtered).length > 0 ? filtered : null;
 }
 
-function stripPaperclipRuntimeEnvFromAdapterConfig(config: Record<string, unknown>): Record<string, unknown> {
+function stripPaperclipRuntimeEnvFromAdapterConfig(
+  config: Record<string, unknown>,
+  opts?: { preserveCursorCloudPaperclipApiEnv?: boolean },
+): Record<string, unknown> {
   if (!Object.prototype.hasOwnProperty.call(config, "env")) return config;
   return {
     ...config,
-    env: stripPaperclipRuntimeEnvBindings(config.env) ?? {},
+    env: stripPaperclipRuntimeEnvBindings(config.env, opts) ?? {},
   };
 }
 
@@ -516,7 +536,9 @@ export async function resolveExecutionRunAdapterConfig(input: {
     remediation: string;
   };
 }) {
-  const executionRunConfig = stripPaperclipRuntimeEnvFromAdapterConfig(input.executionRunConfig);
+  const executionRunConfig = stripPaperclipRuntimeEnvFromAdapterConfig(input.executionRunConfig, {
+    preserveCursorCloudPaperclipApiEnv: input.adapterType === "cursor_cloud",
+  });
   const environmentEnv = stripPaperclipRuntimeEnvBindings(input.environmentEnv);
   const projectEnv = stripPaperclipRuntimeEnvBindings(input.projectEnv);
   const routineEnv = stripPaperclipRuntimeEnvBindings(input.routineEnv);

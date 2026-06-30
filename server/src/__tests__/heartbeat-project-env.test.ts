@@ -205,6 +205,86 @@ describe("resolveExecutionRunAdapterConfig", () => {
     expect(JSON.stringify(result.resolvedConfig.env)).not.toContain("PAPERCLIP_");
   });
 
+  it("preserves cursor_cloud Paperclip API callback env from agent config only", async () => {
+    const apiKeyBinding = { type: "secret_ref", secretId: "secret-api-key", version: "latest" };
+    const resolveAdapterConfigForRuntime = vi.fn(async (_companyId, config: Record<string, unknown>) => ({
+      config: {
+        ...config,
+        env: { ...(config.env as Record<string, unknown>) },
+      },
+      secretKeys: new Set<string>(),
+      manifest: [],
+    }));
+    const resolveEnvBindings = vi.fn(async (_companyId, env: Record<string, unknown>) => ({
+      env: Object.fromEntries(
+        Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+      ),
+      secretKeys: new Set<string>(),
+      manifest: [],
+    }));
+
+    const result = await resolveExecutionRunAdapterConfig({
+      companyId: "company-1",
+      agentId: "agent-1",
+      adapterType: "cursor_cloud",
+      environmentId: "environment-1",
+      environmentEnv: {
+        PAPERCLIP_API_KEY: "environment-api-key",
+        PAPERCLIP_API_URL: "https://environment.example.test",
+        ENV_ONLY: "environment-only",
+      },
+      executionRunConfig: {
+        env: {
+          PAPERCLIP_API_KEY: apiKeyBinding,
+          PAPERCLIP_API_URL: "https://paperclip.example.test",
+          PAPERCLIP_AGENT_ID: "spoofed-agent",
+          AGENT_ONLY: "agent-only",
+        },
+      },
+      projectEnv: {
+        PAPERCLIP_API_KEY: "project-api-key",
+        PAPERCLIP_API_URL: "https://project.example.test",
+        PROJECT_ONLY: "project-only",
+      },
+      routineEnv: {
+        PAPERCLIP_API_KEY: "routine-api-key",
+        PAPERCLIP_API_URL: "https://routine.example.test",
+        ROUTINE_ONLY: "routine-only",
+      },
+      routineId: "routine-1",
+      secretsSvc: {
+        resolveAdapterConfigForRuntime,
+        resolveEnvBindings,
+      } as any,
+    });
+
+    expect(resolveAdapterConfigForRuntime.mock.calls[0]?.[1]).toEqual({
+      env: {
+        PAPERCLIP_API_KEY: apiKeyBinding,
+        PAPERCLIP_API_URL: "https://paperclip.example.test",
+        AGENT_ONLY: "agent-only",
+      },
+    });
+    expect(resolveEnvBindings.mock.calls[0]?.[1]).toEqual({
+      ENV_ONLY: "environment-only",
+    });
+    expect(resolveEnvBindings.mock.calls[1]?.[1]).toEqual({
+      PROJECT_ONLY: "project-only",
+    });
+    expect(resolveEnvBindings.mock.calls[2]?.[1]).toEqual({
+      ROUTINE_ONLY: "routine-only",
+    });
+    expect(result.resolvedConfig.env).toEqual({
+      ENV_ONLY: "environment-only",
+      PAPERCLIP_API_KEY: apiKeyBinding,
+      PAPERCLIP_API_URL: "https://paperclip.example.test",
+      AGENT_ONLY: "agent-only",
+      PROJECT_ONLY: "project-only",
+      ROUTINE_ONLY: "routine-only",
+    });
+    expect(result.resolvedConfig.env).not.toHaveProperty("PAPERCLIP_AGENT_ID");
+  });
+
   it("skips project env resolution when the project has no bindings", async () => {
     const resolveAdapterConfigForRuntime = vi.fn().mockResolvedValue({
       config: { env: { AGENT_ONLY: "agent-only" } },
